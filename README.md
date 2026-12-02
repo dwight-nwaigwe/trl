@@ -142,6 +142,35 @@ Then run the training on GPU 1:
 CUDA_VISIBLE_DEVICES=1 python train_async_grpo.py
 ```
 
+### `DPPOTrainer` (experimental)
+
+[`DPPOTrainer`](docs/source/dppo.md) implements [Divergence Proximal Policy Optimization (DPPO)](https://huggingface.co/papers/2602.04879). It builds on [`GRPOTrainer`](https://huggingface.co/docs/trl/grpo_trainer) but replaces PPO's ratio clipping, which over-penalizes low-probability tokens and under-constrains high-probability ones, with a trust region based on a direct estimate of the divergence between the rollout policy and the current policy. A token's update is blocked only if it moves the ratio further from 1 and the divergence exceeds the threshold δ. It lives in `trl.experimental`, and `accuracy_reward` needs math-verify, which you can install with `pip install trl[vllm,math_verify]`.
+
+```python
+from datasets import load_dataset
+from trl.experimental.dppo import DPPOConfig, DPPOTrainer
+from trl.rewards import accuracy_reward
+
+dataset = load_dataset("trl-lib/DeepMath-103K", split="train")
+
+training_args = DPPOConfig(
+    divergence_type="binary_tv",  # or "binary_kl", "topk_tv", "topk_kl"
+    divergence_threshold=0.2,  # δ (0.05 for the KL variants)
+    max_importance_ratio=5.0,  # C, upper bound on the importance ratio
+    use_vllm=True,
+)
+trainer = DPPOTrainer(
+    model="Qwen/Qwen3-0.6B",
+    reward_funcs=accuracy_reward,
+    train_dataset=dataset,
+    args=training_args,
+)
+trainer.train()
+```
+
+> [!NOTE]
+> With vLLM, the trust region is measured against the rollout policy as scored by vLLM, so it also bounds the training-inference mismatch. The `"topk_*"` divergences require vLLM.
+
 ### `DPOTrainer`
 
 [`DPOTrainer`](https://huggingface.co/docs/trl/dpo_trainer) implements the popular [Direct Preference Optimization (DPO) algorithm](https://huggingface.co/papers/2305.18290) that was used to post-train [Llama 3](https://huggingface.co/papers/2407.21783) and many other models. Here is a basic example of how to use the `DPOTrainer`:
@@ -243,6 +272,8 @@ Example:
 from trl.experimental.new_trainer import NewTrainer
 ```
 
+For instance, the [`DPPOTrainer`](#dppotrainer-experimental) is available as `from trl.experimental.dppo import DPPOConfig, DPPOTrainer`.
+
 Read more in the [Experimental docs](https://huggingface.co/docs/trl/experimental_overview).
 
 ## Citation
@@ -260,3 +291,4 @@ Read more in the [Experimental docs](https://huggingface.co/docs/trl/experimenta
 ## License
 
 This repository's source code is available under the [Apache-2.0 License](LICENSE).
+
